@@ -1,0 +1,53 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Join Sunrise Circle</title>
+<style>body{background:#faf6ec;color:#123e43;font:19px/1.5 system-ui;margin:auto;max-width:630px;padding:18px}header{display:flex;align-items:center;gap:16px}img{border-radius:24%}h1,h2{line-height:1.2}form,article{padding:18px;border-radius:18px;background:white}label{display:block;margin:.7em 0}select,input,button{font:inherit;max-width:100%;padding:10px;border-radius:8px;border:1px solid #567;box-sizing:border-box}input:not([type=checkbox]),select,button{width:100%;display:block}input[type=checkbox]{height:24px;width:24px;vertical-align:middle;margin-right:10px}button{background:#075957;color:white;margin-top:16px}fieldset{border:1px solid #abc}aside{background:#ffebbf;padding:12px;border-radius:10px}#error{color:#912819}</style>
+<header><img src="sunrise-180.png" width=68 height=68 alt=""><b>Hearts of Hope Community Care</b></header>
+<h1>Join Sunrise Circle</h1><aside id=banner>Practice only • Use fictional details. Nothing will be sent.</aside>
+<p>Choose when you’d like a wellness call. A coordinator will call to confirm your details and permission before check-ins begin. This service is not for emergencies.</p>
+<form id=join method=post autocomplete=off><label>I’m registering<select name=who><option value=self>Myself</option><option value=helper>Someone who gave me permission</option></select></label>
+<h2>About the person joining</h2><div id=fields></div>
+<p>Coordinators use these details to review your request and arrange check-ins. Volunteers cannot see this form. Questions? Contact care@hofhcc.org.</p>
+<label><input type=checkbox required>I agree to a welcome call and the use of these details for registration, or I have permission from the person joining.</label>
+<div id=check></div><p role=alert id=error></p><button id=send disabled>Try registration</button></form>
+<article hidden id=success tabindex=-1></article>
+<script>
+function registrationFields(f,d={}){
+ const add=(tag,label,parent=f)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el}
+ for(const [k,label] of Object.entries({name:'Full name',phone:'Phone number with area code',address:'Street address (optional)',unit:'Apartment (optional)',city:'City (optional)'})){
+ const i=add('input','',add('label',label));i.name=k;i.value=d[k]||'';i.maxLength=180;i.required=['name','phone'].includes(k);if(k==='phone')i.type='tel'
+ }
+ const m=add('select','',add('label','How would you like to check in?'));m.name='mode'
+ m.add(new Option('Receive a call','scheduled'));m.add(new Option('Call in myself, with a backup call','self'));m.value=d.mode||'scheduled'
+ const group=add('fieldset','');add('legend','Choose your check-in days',group)
+ ;['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((day,n)=>{let l=add('label','',group),i=add('input','',l);i.type='checkbox';i.name='days';i.value=n+1;i.checked=(d.days||[]).includes(n+1);l.append(day)})
+ const t=add('input','',add('label','Call or backup time (Toronto time, 8 am to 6 pm)'));t.type='time';t.min='08:00';t.max='18:00';t.required=true;t.name='time';t.value=d.time||''
+ add('p','Optional emergency contacts. Only include people who have agreed.')
+ for(const k of ['one','two']){const i=add('input','',add('label','Contact '+(k==='one'?1:2)+' • Name and phone'));i.name=k;i.maxLength=180;i.value=d[k]||''}
+}
+function readRegistration(f){
+ const a=new FormData(f),d=Object.fromEntries(a)
+ d.name=d.name.trim();d.phone='+1'+d.phone.replace(/[ ()+.-]/g,'').replace(/^1/,'');d.days=a.getAll('days').map(Number)
+ if(!d.name||!/^\+1[2-9]\d{9}$/.test(d.phone)||!d.days.length){alert('Enter a name and ten-digit phone number, then select at least one day.');return}
+ return d
+}
+const el=id=>document.getElementById(id),key='',demo=!key
+registrationFields(el('fields'))
+if(demo)el('send').disabled=false
+else{
+ el('banner').textContent='Wellness calls start only after confirmation.'
+ el('send').textContent='Request registration'
+ const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+ script.onload=()=>turnstile.render('#check',{sitekey:key,action:'register',size:'flexible',callback:()=>el('send').disabled=false})
+ document.head.append(script)
+}
+el('join').onsubmit=async event=>{
+ event.preventDefault();const f=event.target,d=readRegistration(f);if(!d)return
+ el('send').disabled=true
+ try{
+ if(!demo){
+ const r=await fetch('https://ueooffqqlnnafukzsxqh.supabase.co/functions/v1/sc-register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...d,referral:d.who==='helper',permission:true,challenge:turnstile.getResponse()})})
+ if(!r.ok||!(await r.json()).ok)throw Error()
+ }
+ f.reset();f.hidden=true;const a=el('success');a.hidden=false;a.textContent=demo?'Practice complete. No details were submitted.':'Thank you. Your request is awaiting review. Watch for a welcome call. Your wellness calls have not started.';a.focus()
+ }catch{el('error').textContent='We could not confirm submission. Please try again or contact care@hofhcc.org.';if(!demo)turnstile.reset()}
+}
+</script></html>
