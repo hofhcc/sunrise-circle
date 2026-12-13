@@ -1,7 +1,16 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sunrise Circle | Coordinator</title>
-<style>body{max-width:940px;margin:auto;padding:5%;background:#f7f5ee;color:#183c41;font:18px/1.5 system-ui}section,form,details{background:white;padding:1em;border-radius:16px;margin:1em 0}button,input,select{font:inherit;padding:.45em;border:1px solid #789;border-radius:8px;max-width:95%;margin:.2em}button{background:#075957;color:white;cursor:pointer}label{display:block}article{border-top:1px solid #ddd;padding:.6em 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}small{color:#90500b}#msg{color:#932e16}@media print{body>*:not(main),main>*:not(#report),button{display:none!important}}</style>
+<style>body{max-width:940px;margin:auto;padding:5%;background:#f7f5ee;color:#183c41;font:18px/1.5 system-ui}section,form,details{background:white;padding:1em;border-radius:16px;margin:1em 0}button,input,select{font:inherit;padding:.45em;border:1px solid #789;border-radius:8px;max-width:95%;margin:.2em}button{background:#075957;color:white;cursor:pointer}label{display:block}article{border-top:1px solid #ddd;padding:.6em 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}small{color:#90500b}#msg{color:#932e16}@media print{body>*:not(main),main>*:not(#report),button{display:none!important}}#login{max-width:430px;margin:auto}#login input:not([type=checkbox]),#login button{box-sizing:border-box;width:100%;max-width:100%;margin:6px 0 16px;min-height:50px}#login .choice{background:#eff6f2;border-radius:10px;padding:12px;display:flex;gap:10px;align-items:center}#personal{width:24px;height:24px;flex:none}#forget{background:white;color:#075957}#hint,#notice{font-size:16px}#login h2{margin-top:0}</style>
 <small>HEARTS OF HOPE • DEVELOPMENT ONLY</small><h1>Sunrise Circle</h1><p id=msg role=status></p>
-<form id=login autocomplete=off><h2>Volunteer sign-in</h2><label>Email <input type=email required autocomplete=off id=email></label><label>Password <input type=password required id=pw autocomplete=off></label><button>Sign in</button></form>
+<form id=login autocomplete=off>
+<h2 id=greeting>Volunteer sign-in</h2>
+<label class=choice><input type=checkbox id=personal> Remember my email on this personal device</label>
+<p id=hint>Shared tablet? Leave this unchecked and decline any offer to save your password.</p>
+<label>Email address<input type=email name=email required autocomplete=off autocapitalize=none spellcheck=false id=email></label>
+<label>Password<input type=password name=password required id=pw autocomplete=off></label>
+<button id=submit>Sign in</button>
+<button type=button id=forget hidden>Forget my email</button>
+<p id=notice role=status></p>
+</form>
 <main hidden id=panel>
 <button onclick="refresh()">Refresh</button><button onclick="logout()">End shift & sign out</button>
 <section><h2>My friendly callbacks</h2><p>Use a private space. Keep personal numbers private. If there’s a concern, contact your coordinator directly.</p><p>Choose Wi-Fi to save mobile data. Internet calls use the microphone, not phone minutes. Use headphones and keep this page open.</p><div id=callbox hidden><p id=state role=status></p><button id=mute>Mute</button><button style="background:#982826" onclick="stopCall()">End call</button></div><div id=list></div></section></main>
@@ -15,10 +24,31 @@ let r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'applicat
 if(!r.ok)throw Error();return r.status===204?null:r.json()}
 async function logout(){stopCall('');clearTimeout(timer);$('panel').hidden=true;$('list').replaceChildren();$('login').reset();try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}finally{location.reload()}}
 function failed(){ $('msg').textContent='Unable to complete request. Check access and refresh before retrying.' }
-$('login').onsubmit=async e=>{e.preventDefault();try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token;$('login').reset()
+const emailKey='sunrise.volunteer.email.v1'
+function savedEmail(){try{return localStorage.getItem(emailKey)||''}catch{return ''}}
+function mode(){
+ const on=$('personal').checked
+ $('login').autocomplete=on?'on':'off'
+ $('email').autocomplete=on?'username':'off'
+ $('pw').autocomplete=on?'current-password':'off'
+ $('hint').textContent=on?'Only use this on a device you alone unlock. If your browser offers to save your password, choose Save. Next time, tap the saved login and Sign in.':'Shared tablet? Leave this unchecked and decline any offer to save your password.'
+ $('forget').hidden=!savedEmail()
+ $('greeting').textContent=on&&savedEmail()?'Welcome back':'Volunteer sign-in'
+}
+function forgetEmail(){
+ $('personal').checked=false
+ $('email').value='';$('pw').value=''
+ try{localStorage.removeItem(emailKey)}catch{}
+ mode()
+ $('notice').textContent=savedEmail()?'Could not remove the email. Clear site data in your browser.':'Email forgotten here. Remove any saved password separately in your browser’s password manager.'
+}
+$('forget').onclick=forgetEmail
+$('personal').onchange=()=>{if(!$('personal').checked&&savedEmail())forgetEmail();else mode()}
+$('personal').checked=!!savedEmail();$('email').value=savedEmail();mode()
+$('login').onsubmit=async e=>{e.preventDefault();const remember=$('personal').checked,email=$('email').value.trim();$('submit').disabled=true;try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token;if(remember){try{localStorage.setItem(emailKey,email)}catch{$('msg').textContent='This browser could not remember your email.'}}$('login').reset()
 
 $('login').hidden=true;$('panel').hidden=false;reset();refresh()
-}catch{token='';failed()}finally{$('pw').value=''}}
+}catch{token='';failed()}finally{$('pw').value='';$('submit').disabled=false}}
 function row(id,s,label,fn){let a=document.createElement('article');a.textContent=s+' ';if(fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;a.append(b)}$(id).append(a)}
 
 let active=null
