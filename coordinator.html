@@ -3,7 +3,7 @@
 <small>HEARTS OF HOPE • DEVELOPMENT ONLY</small><h1>Sunrise Circle</h1><p id=msg role=status></p>
 <form id=login><h2>Coordinator sign-in</h2><label>Email <input type=email required autocomplete=username id=email></label><label>Password <input type=password required id=pw autocomplete=current-password></label><button>Sign in</button></form>
 <main hidden id=panel><button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button>
-<section><h2>Needs attention</h2><div id=todo></div></section>
+<section><h2>Pending registrations</h2><div id=intakes></div></section><section><h2>Needs attention</h2><div id=todo></div></section>
 <section><h2>Today’s check-ins</h2><div id=todayList></div></section>
 <details><summary>Residents and call preferences</summary><div id=people></div><button onclick="edit({})">Add test resident</button><form hidden id=editor></form></details>
 <details><summary>Call history</summary><div id=historyList></div></details>
@@ -24,7 +24,7 @@ if(!await api('/rest/v1/rpc/sc_coordinator',{},'POST'))throw Error()
 $('login').hidden=true;$('panel').hidden=false;timer=setTimeout(logout,900000);$('month').value=day(Date.now()).slice(0,7);refresh()
 }catch{token='';failed()}finally{$('pw').value=''}}
 function row(id,s,label,fn){let a=document.createElement('article');a.textContent=s+' ';if(fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;a.append(b)}$(id).append(a)}
-async function refresh(){try{
+async function refresh(){registrations();try{
 let [rs,cs,ss]=await Promise.all(['residents','check_ins','scheduled_calls'].map(all))
 let names=new Map(rs.map(r=>[r.id,r.display_name]))
 for(let id of ['todo','todayList','people','historyList'])$(id).replaceChildren()
@@ -46,12 +46,57 @@ reportNow();$('msg').textContent='Updated '+stamp(Date.now())+' • Toronto time
 function reportNow(){let m=$('month').value,a=events.filter(c=>day(c.responded_at).startsWith(m))
 $('stats').textContent=m+' • Development data • Residents responding: '+new Set(a.map(c=>c.resident_id)).size+' • Resident-days checked in: '+new Set(a.map(c=>c.resident_id+day(c.responded_at))).size+' • Total responses: '+a.length+' • Callback requests: '+a.filter(c=>c.response_choice==='2').length}
 function edit(r){let f=$('editor');f.hidden=false;f.replaceChildren()
-let fields={display_name:'Name',phone_number:'Phone',preferred_time:'Call time (Toronto)',pause_from:'Pause from',pause_through:'Pause through (inclusive)',contact_one:'Emergency contact 1 and phone',contact_two:'Emergency contact 2 and phone',address_line1:'Address',unit_number:'Unit',city:'City',postal_code:'Postal code',access_notes:'Access notes'}
+let mode=document.createElement('select');mode.name='check_mode';mode.add(new Option('Scheduled call','scheduled'));mode.add(new Option('Self check-in with backup','self'));mode.value=r.check_mode||'scheduled';f.append('Check-in preference ',mode);let fields={display_name:'Name',phone_number:'Phone',preferred_time:'Call time (Toronto)',pause_from:'Pause from',pause_through:'Pause through (inclusive)',contact_one:'Emergency contact 1 and phone',contact_two:'Emergency contact 2 and phone',address_line1:'Address',unit_number:'Unit',city:'City',postal_code:'Postal code',access_notes:'Access notes'}
 for(let [k,v] of Object.entries(fields)){let l=document.createElement('label'),i=document.createElement('input');l.textContent=v+' ';i.name=k;i.type=k.startsWith('pause')?'date':k==='preferred_time'?'time':'text';i.required=['display_name','preferred_time','phone_number'].includes(k);i.value=r[k]??(k==='preferred_time'?'09:00':'');l.append(i);f.append(l)}
 ;['Active','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((d,n)=>{let l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.name=n?'days':'enabled';i.value=n;i.checked=n?(r.check_days||[1,2,3,4,5,6,7]).includes(n):!!r.active;l.append(i,d);f.append(l)})
 let b=document.createElement('button');b.textContent='Save';f.append(b);f.scrollIntoView()
-f.onsubmit=async e=>{e.preventDefault();let a=new FormData(f),data={active:a.has('enabled'),check_days:a.getAll('days').map(Number)}
+f.onsubmit=async e=>{e.preventDefault();let a=new FormData(f),data={check_mode:a.get('check_mode'),active:a.has('enabled'),check_days:a.getAll('days').map(Number)}
 for(let k in fields)data[k]=a.get(k).trim()||null
 if(!data.display_name||!data.phone_number||!data.check_days.length||!!data.pause_from!==!!data.pause_through||data.pause_from>data.pause_through)return alert('Check name, phone, weekdays and pause dates.')
 b.disabled=true;try{if(!(await api('/rest/v1/residents'+(r.id?'?id=eq.'+r.id:''),data,r.id?'PATCH':'POST')).length)throw Error();f.hidden=true;refresh()}catch{failed()}finally{b.disabled=false}}}
-</script></html>
+function registrationFields(f,d={}){
+ const add=(tag,label,parent=f)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el}
+ for(const [k,label] of Object.entries({name:'Full name',phone:'Phone number with area code',address:'Street address (optional)',unit:'Apartment (optional)',city:'City (optional)'})){
+ const i=add('input','',add('label',label));i.name=k;i.value=d[k]||'';i.maxLength=180;i.required=['name','phone'].includes(k);if(k==='phone')i.type='tel'
+ }
+ const m=add('select','',add('label','How would you like to check in?'));m.name='mode'
+ m.add(new Option('Receive a call','scheduled'));m.add(new Option('Call in myself, with a backup call','self'));m.value=d.mode||'scheduled'
+ const group=add('fieldset','');add('legend','Choose your check-in days',group)
+ ;['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((day,n)=>{let l=add('label','',group),i=add('input','',l);i.type='checkbox';i.name='days';i.value=n+1;i.checked=(d.days||[]).includes(n+1);l.append(day)})
+ const t=add('input','',add('label','Call or backup time (Toronto time, 8 am to 6 pm)'));t.type='time';t.min='08:00';t.max='18:00';t.required=true;t.name='time';t.value=d.time||''
+ add('p','Optional emergency contacts. Only include people who have agreed.')
+ for(const k of ['one','two']){const i=add('input','',add('label','Contact '+(k==='one'?1:2)+' • Name and phone'));i.name=k;i.maxLength=180;i.value=d[k]||''}
+}
+function readRegistration(f){
+ const a=new FormData(f),d=Object.fromEntries(a)
+ d.name=d.name.trim();d.phone='+1'+d.phone.replace(/[ ()+.-]/g,'').replace(/^1/,'');d.days=a.getAll('days').map(Number)
+ if(!d.name||!/^\+1[2-9]\d{9}$/.test(d.phone)||!d.days.length){alert('Enter a name and ten-digit phone number, then select at least one day.');return}
+ return d
+}
+async function registrations(){
+ const box=$('intakes');box.textContent='Loading…'
+ try{
+ const items=await api('/rest/v1/rpc/sc_intake_list',{},'POST')
+ box.textContent=items.length?'':'No pending requests.'
+ for(const r of items){
+ const wrap=document.createElement('details'),summary=document.createElement('summary'),f=document.createElement('form')
+ summary.textContent=[r.details.name||'Registration help',r.source,r.referral?'Referral • consent needed':'Self',stamp(r.created)].join(' · ')
+ box.append(wrap);wrap.append(summary,f)
+ f.append('Confirm all details with the resident by phone. Check spoken names, contacts, days and time. Help requests may have missing details.')
+ registrationFields(f,r.details)
+ const l=document.createElement('label'),v=document.createElement('input');v.type='checkbox';v.required=true;l.append(v,' I spoke to the resident, verified the number and preferences, and confirmed consent to wellness calls.');f.append(l)
+ const yes=document.createElement('button'),no=document.createElement('button')
+ yes.textContent='Approve registration';no.textContent='Decline';no.type='button';f.append(yes,no)
+ async function decide(decision,changes){
+ if(!confirm(decision==='approve'?'Create active development resident?':'Decline and clear this request?'))return
+ yes.disabled=no.disabled=true
+ try{let result=await api('/rest/v1/rpc/sc_intake_review',{request_id:r.id,decision,changes,verified:v.checked},'POST')
+ if(result==='duplicate'){alert('This phone number already exists. Review the resident record before proceeding.');return}
+ wrap.remove();await refresh()
+ }catch{alert('Unable to confirm this decision. Refresh and check the queue.')}finally{yes.disabled=no.disabled=false}
+ }
+ f.onsubmit=e=>{e.preventDefault();const d=readRegistration(f);if(d)decide('approve',d)}
+ no.onclick=()=>decide('decline',{})
+ }
+ }catch{box.textContent='Could not load registrations. Sign in again or refresh.'}
+}</script></html>
