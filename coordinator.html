@@ -1,0 +1,52 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sunrise Circle | Coordinator</title>
+<style>body{max-width:940px;margin:auto;padding:5%;background:#f7f5ee;color:#183c41;font:18px/1.5 system-ui}section,form,details{background:white;padding:1em;border-radius:16px;margin:1em 0}button,input,select{font:inherit;padding:.45em;border:1px solid #789;border-radius:8px;max-width:95%;margin:.2em}button{background:#075957;color:white;cursor:pointer}label{display:block}article{border-top:1px solid #ddd;padding:.6em 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}small{color:#90500b}#msg{color:#932e16}@media print{body>*:not(main),main>*:not(#report),button{display:none!important}}</style>
+<small>HEARTS OF HOPE • DEVELOPMENT ONLY</small><h1>Sunrise Circle</h1><p id=msg role=status></p>
+<form id=login><h2>Coordinator sign-in</h2><label>Email <input type=email required autocomplete=username id=email></label><label>Password <input type=password required id=pw autocomplete=current-password></label><button>Sign in</button></form>
+<main hidden id=panel><button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button>
+<section><h2>Needs attention</h2><div id=todo></div></section>
+<section><h2>Today’s check-ins</h2><div id=todayList></div></section>
+<details><summary>Residents and call preferences</summary><div id=people></div><button onclick="edit({})">Add test resident</button><form hidden id=editor></form></details>
+<details><summary>Call history</summary><div id=historyList></div></details>
+<section id=report><h2>Sunrise Circle • Monthly report</h2><input type=month id=month onchange="reportNow()"><div id=stats></div><button onclick="print()">Print summary</button></section></main>
+<script>
+const $=id=>document.getElementById(id), base='https://ueooffqqlnnafukzsxqh.supabase.co',key='sb_publishable_AM92SmtFnx5hTbilMDH2iw_zJU5wBiW'
+let token='',events=[],timer
+const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t))
+const stamp=t=>new Date(t).toLocaleString('en-CA',{timeZone:'America/Toronto'})
+async function api(path,body,method='GET'){
+let r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),Prefer:'return=representation'},body:JSON.stringify(body),cache:'no-store'})
+if(!r.ok)throw Error();return r.json()}
+async function all(table){let a=[];for(;;){let rows=await api('/rest/v1/'+table+'?select=*&order=id&limit=500&offset='+a.length);if(!rows.length)return a;a.push(...rows)}}
+async function logout(){try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}finally{location.reload()}}
+function failed(){ $('msg').textContent='Unable to complete request. Check access and refresh before retrying.' }
+$('login').onsubmit=async e=>{e.preventDefault();try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token
+if(!await api('/rest/v1/rpc/sc_coordinator',{},'POST'))throw Error()
+$('login').hidden=true;$('panel').hidden=false;timer=setTimeout(logout,900000);$('month').value=day(Date.now()).slice(0,7);refresh()
+}catch{token='';failed()}finally{$('pw').value=''}}
+function row(id,s,label,fn){let a=document.createElement('article');a.textContent=s+' ';if(fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;a.append(b)}$(id).append(a)}
+async function refresh(){try{
+let [rs,cs,ss]=await Promise.all(['residents','check_ins','scheduled_calls'].map(all))
+let names=new Map(rs.map(r=>[r.id,r.display_name]))
+for(let id of ['todo','todayList','people','historyList'])$(id).replaceChildren()
+rs.forEach(r=>row('people',r.display_name+' · '+(r.active?r.preferred_time:'Inactive'),'Edit',()=>edit(r)))
+events=cs.filter(c=>c.response_choice!=null&&c.responded_at).sort((a,b)=>Date.parse(b.responded_at)-Date.parse(a.responded_at))
+for(let c of cs.filter(c=>c.follow_up_status==='pending'&&c.follow_up_type)){
+let r=rs.find(r=>r.id===c.resident_id)
+row('todo',names.get(c.resident_id)+' · '+c.follow_up_type.replaceAll('_',' ')+' · '+(r?.phone_number||'')+' · '+stamp(c.created_at),'Complete',async()=>{try{if(confirm('Mark this follow-up complete?')){if(!(await api('/rest/v1/check_ins?id=eq.'+c.id,{follow_up_status:'completed'},'PATCH')).length)throw Error();refresh()}}catch{failed()}})}
+for(let c of events){let line=stamp(c.responded_at)+' · '+names.get(c.resident_id)+' · '+c.call_direction+' · '+c.response_choice+' '+['Immediate assistance','OK','Callback','Program information','Transportation'][c.response_choice];row('historyList',line);if(day(c.responded_at)===day(Date.now()))row('todayList',line)}
+for(let s of ss.filter(s=>s.outcome))row('historyList',stamp(s.scheduled_for)+' · '+names.get(s.resident_id)+' · Attempt '+s.attempt_no+' · '+s.outcome)
+for(let id of ['todo','todayList'])if(!$(id).childElementCount)row(id,'None recorded')
+reportNow();$('msg').textContent='Updated '+stamp(Date.now())+' • Toronto time • Test records only'
+}catch{failed()}}
+function reportNow(){let m=$('month').value,a=events.filter(c=>day(c.responded_at).startsWith(m))
+$('stats').textContent=m+' • Development data • Residents responding: '+new Set(a.map(c=>c.resident_id)).size+' • Resident-days checked in: '+new Set(a.map(c=>c.resident_id+day(c.responded_at))).size+' • Total responses: '+a.length+' • Callback requests: '+a.filter(c=>c.response_choice==='2').length}
+function edit(r){let f=$('editor');f.hidden=false;f.replaceChildren()
+let fields={display_name:'Name',phone_number:'Phone',preferred_time:'Call time (Toronto)',pause_from:'Pause from',pause_through:'Pause through (inclusive)',contact_one:'Emergency contact 1 and phone',contact_two:'Emergency contact 2 and phone',address_line1:'Address',unit_number:'Unit',city:'City',postal_code:'Postal code',access_notes:'Access notes'}
+for(let [k,v] of Object.entries(fields)){let l=document.createElement('label'),i=document.createElement('input');l.textContent=v+' ';i.name=k;i.type=k.startsWith('pause')?'date':k==='preferred_time'?'time':'text';i.required=['display_name','preferred_time','phone_number'].includes(k);i.value=r[k]??(k==='preferred_time'?'09:00':'');l.append(i);f.append(l)}
+;['Active','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((d,n)=>{let l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.name=n?'days':'enabled';i.value=n;i.checked=n?(r.check_days||[1,2,3,4,5,6,7]).includes(n):!!r.active;l.append(i,d);f.append(l)})
+let b=document.createElement('button');b.textContent='Save';f.append(b);f.scrollIntoView()
+f.onsubmit=async e=>{e.preventDefault();let a=new FormData(f),data={active:a.has('enabled'),check_days:a.getAll('days').map(Number)}
+for(let k in fields)data[k]=a.get(k).trim()||null
+if(!data.display_name||!data.phone_number||!data.check_days.length||!!data.pause_from!==!!data.pause_through||data.pause_from>data.pause_through)return alert('Check name, phone, weekdays and pause dates.')
+b.disabled=true;try{if(!(await api('/rest/v1/residents'+(r.id?'?id=eq.'+r.id:''),data,r.id?'PATCH':'POST')).length)throw Error();f.hidden=true;refresh()}catch{failed()}finally{b.disabled=false}}}
+</script></html>
