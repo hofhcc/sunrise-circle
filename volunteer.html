@@ -1,11 +1,11 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sunrise Circle | Coordinator</title>
 <style>body{max-width:940px;margin:auto;padding:5%;background:#f7f5ee;color:#183c41;font:18px/1.5 system-ui}section,form,details{background:white;padding:1em;border-radius:16px;margin:1em 0}button,input,select{font:inherit;padding:.45em;border:1px solid #789;border-radius:8px;max-width:95%;margin:.2em}button{background:#075957;color:white;cursor:pointer}label{display:block}article{border-top:1px solid #ddd;padding:.6em 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}small{color:#90500b}#msg{color:#932e16}@media print{body>*:not(main),main>*:not(#report),button{display:none!important}}</style>
 <small>HEARTS OF HOPE • DEVELOPMENT ONLY</small><h1>Sunrise Circle</h1><p id=msg role=status></p>
-<form id=login><h2>Volunteer sign-in</h2><label>Email <input type=email required autocomplete=username id=email></label><label>Password <input type=password required id=pw autocomplete=current-password></label><button>Sign in</button></form>
+<form id=login autocomplete=off><h2>Volunteer sign-in</h2><label>Email <input type=email required autocomplete=off id=email></label><label>Password <input type=password required id=pw autocomplete=off></label><button>Sign in</button></form>
 <main hidden id=panel>
-<button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button>
-<section><h2>My friendly callbacks</h2><p>Use a private space. Keep personal numbers private. If there’s a concern, contact your coordinator directly.</p><div id=list></div></section></main>
-<script>
+<button onclick="refresh()">Refresh</button><button onclick="logout()">End shift & sign out</button>
+<section><h2>My friendly callbacks</h2><p>Use a private space. Keep personal numbers private. If there’s a concern, contact your coordinator directly.</p><p>Choose Wi-Fi to save mobile data. Internet calls use the microphone, not phone minutes. Use headphones and keep this page open.</p><div id=callbox hidden><p id=state role=status></p><button id=mute>Mute</button><button style="background:#982826" onclick="stopCall()">End call</button></div><div id=list></div></section></main>
+<script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.1/dist/twilio.min.js" integrity="sha384-tLJGju79ssnYo3T4aW0kf9wM4NspUp3ITOtupV6W/bBGf6sA38I8gqxqwvWjQCSr" crossorigin="anonymous"></script><script>
 const $=id=>document.getElementById(id), base='https://ueooffqqlnnafukzsxqh.supabase.co',key='sb_publishable_AM92SmtFnx5hTbilMDH2iw_zJU5wBiW'
 let token='',events=[],timer
 const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t))
@@ -13,24 +13,60 @@ const stamp=t=>new Date(t).toLocaleString('en-CA',{timeZone:'America/Toronto'})
 async function api(path,body,method='GET'){
 let r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),Prefer:'return=representation'},body:JSON.stringify(body),cache:'no-store'})
 if(!r.ok)throw Error();return r.status===204?null:r.json()}
-async function logout(){try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}finally{location.reload()}}
+async function logout(){stopCall('');clearTimeout(timer);$('panel').hidden=true;$('list').replaceChildren();$('login').reset();try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}finally{location.reload()}}
 function failed(){ $('msg').textContent='Unable to complete request. Check access and refresh before retrying.' }
-$('login').onsubmit=async e=>{e.preventDefault();try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token
+$('login').onsubmit=async e=>{e.preventDefault();try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token;$('login').reset()
 
 $('login').hidden=true;$('panel').hidden=false;reset();refresh()
 }catch{token='';failed()}finally{$('pw').value=''}}
 function row(id,s,label,fn){let a=document.createElement('article');a.textContent=s+' ';if(fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;a.append(b)}$(id).append(a)}
 
-function reset(){if(token){clearTimeout(timer);timer=setTimeout(logout,900000)}}
+let active=null
+function stopCall(message='Call ended.'){
+ const a=active;active=null
+ if(a){try{a.call?.disconnect()}catch{}try{a.device?.destroy()}catch{}}
+ $('state').textContent='';$('callbox').hidden=true;$('list').hidden=false;$('msg').textContent=message
+ reset()
+}
+window.addEventListener('pagehide',()=>{if(active)stopCall();$('panel').hidden=true;$('list').replaceChildren()})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+async function web(j){
+ if(active)return
+ const a=active={}
+ clearTimeout(timer);$('list').hidden=true;$('callbox').hidden=false;$('mute').disabled=true;$('mute').textContent='Mute'
+ $('msg').textContent='';$('state').textContent='Starting internet call for '+j.label+'…'
+ const fail=()=>{if(active===a)stopCall('Internet call unavailable. Check Wi-Fi and microphone access or contact your coordinator. No phone callback was requested.')}
+ try{
+ if(!window.Twilio?.Device?.isSupported||!navigator.mediaDevices)throw Error()
+ const mic=await navigator.mediaDevices.getUserMedia({audio:true})
+ mic.getTracks().forEach(t=>t.stop())
+ if(active!==a)return
+ const {voice}=await api('/functions/v1/sc-web',{job:j.task},'POST')
+ if(active!==a)return
+ const d=a.device=new Twilio.Device(voice,{allowIncomingWhileBusy:false})
+ d.on('error',fail)
+ const call=a.call=await d.connect()
+ if(active!==a){call.disconnect();return}
+ const end=()=>{if(active===a)stopCall()}
+ for(const evt of ['disconnect','cancel','reject'])call.on(evt,end)
+ call.on('error',fail)
+ $('state').textContent='Internet call • '+j.label+' • Keep this page open and the screen awake.'
+ $('mute').disabled=false
+ $('mute').onclick=()=>{call.mute(!call.isMuted());$('mute').textContent=call.isMuted()?'Unmute':'Mute'}
+ }catch{fail()}
+}
+function reset(){if(token&&!active){clearTimeout(timer);timer=setTimeout(logout,900000)}}
 for(const evt of ['pointerdown','keydown','scroll'])document.addEventListener(evt,reset)
-async function refresh(){
+async function refresh(){if(active)return;
  $('list').replaceChildren();$('msg').textContent=''
  try{
  const jobs=await api('/rest/v1/rpc/sc_tasks',{},'POST')
  if(!jobs.length)row('list','No callbacks assigned.')
+ const phone=await api('/rest/v1/rpc/sc_phone_available',{},'POST').catch(()=>false)
  for(const j of jobs){
- row('list',j.label+' · '+stamp(j.requested),'Call through Sunrise Circle',async()=>{
- if(!confirm('Call your registered phone now?'))return
+ row('list',j.label+' · '+stamp(j.requested),'Call over internet',()=>web(j))
+ if(phone===true)row('list','','Other option · Phone callback',async()=>{
+ if(!confirm('This will ring your registered phone and may cost prepaid minutes. Continue?'))return
  try{
  const {code}=await api('/functions/v1/sc-callback',{job:j.task},'POST')
  info.textContent='Answer Sunrise Circle and enter '+code+'. Do not share this code.'
