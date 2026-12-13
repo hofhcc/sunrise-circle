@@ -34,8 +34,8 @@ for(let c of cs.filter(c=>c.follow_up_status==='pending'&&c.follow_up_type)){
 let r=rs.find(r=>r.id===c.resident_id)
 if(c.follow_up_type==='friendly_callback')row('todo',names.get(c.resident_id),'Assign volunteer',async()=>{
 const mail=prompt('Verified volunteer email');if(!mail)return
-const cell=prompt('Confirmed volunteer cell including +1');if(!cell)return
-if(!confirm('Assign this callback to '+mail+' using '+cell+'?'))return
+const input=prompt('Optional verified volunteer cell (+1…). Leave blank for internet only. This updates the volunteer’s phone option for all assignments.');if(input===null)return;const cell=input.trim()||null
+if(!confirm('Assign this callback to '+mail+' using '+(cell||'internet only')+'?'))return
 try{await api('/rest/v1/rpc/sc_assign',{job:c.id,mail,cell},'POST');alert('Assigned')}catch{failed()}})
 row('todo',names.get(c.resident_id)+' · '+c.follow_up_type.replaceAll('_',' ')+' · '+(r?.phone_number||'')+' · '+stamp(c.created_at),'Complete',async()=>{try{if(confirm('Mark this follow-up complete?')){if(!(await api('/rest/v1/check_ins?id=eq.'+c.id,{follow_up_status:'completed'},'PATCH')).length)throw Error();refresh()}}catch{failed()}})}
 for(let c of events){let line=stamp(c.responded_at)+' · '+names.get(c.resident_id)+' · '+c.call_direction+' · '+c.response_choice+' '+['Immediate assistance','OK','Callback','Program information','Transportation'][c.response_choice];row('historyList',line);if(day(c.responded_at)===day(Date.now()))row('todayList',line)}
