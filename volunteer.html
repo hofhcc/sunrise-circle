@@ -1,0 +1,48 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sunrise Circle | Coordinator</title>
+<style>body{max-width:940px;margin:auto;padding:5%;background:#f7f5ee;color:#183c41;font:18px/1.5 system-ui}section,form,details{background:white;padding:1em;border-radius:16px;margin:1em 0}button,input,select{font:inherit;padding:.45em;border:1px solid #789;border-radius:8px;max-width:95%;margin:.2em}button{background:#075957;color:white;cursor:pointer}label{display:block}article{border-top:1px solid #ddd;padding:.6em 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}small{color:#90500b}#msg{color:#932e16}@media print{body>*:not(main),main>*:not(#report),button{display:none!important}}</style>
+<small>HEARTS OF HOPE • DEVELOPMENT ONLY</small><h1>Sunrise Circle</h1><p id=msg role=status></p>
+<form id=login><h2>Volunteer sign-in</h2><label>Email <input type=email required autocomplete=username id=email></label><label>Password <input type=password required id=pw autocomplete=current-password></label><button>Sign in</button></form>
+<main hidden id=panel>
+<button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button>
+<section><h2>My friendly callbacks</h2><p>Use a private space. Keep personal numbers private. If there’s a concern, contact your coordinator directly.</p><div id=list></div></section></main>
+<script>
+const $=id=>document.getElementById(id), base='https://ueooffqqlnnafukzsxqh.supabase.co',key='sb_publishable_AM92SmtFnx5hTbilMDH2iw_zJU5wBiW'
+let token='',events=[],timer
+const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t))
+const stamp=t=>new Date(t).toLocaleString('en-CA',{timeZone:'America/Toronto'})
+async function api(path,body,method='GET'){
+let r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),Prefer:'return=representation'},body:JSON.stringify(body),cache:'no-store'})
+if(!r.ok)throw Error();return r.status===204?null:r.json()}
+async function logout(){try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}finally{location.reload()}}
+function failed(){ $('msg').textContent='Unable to complete request. Check access and refresh before retrying.' }
+$('login').onsubmit=async e=>{e.preventDefault();try{let a=await api('/auth/v1/token?grant_type=password',{email:$('email').value,password:$('pw').value},'POST');token=a.access_token
+
+$('login').hidden=true;$('panel').hidden=false;reset();refresh()
+}catch{token='';failed()}finally{$('pw').value=''}}
+function row(id,s,label,fn){let a=document.createElement('article');a.textContent=s+' ';if(fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;a.append(b)}$(id).append(a)}
+
+function reset(){if(token){clearTimeout(timer);timer=setTimeout(logout,900000)}}
+for(const evt of ['pointerdown','keydown','scroll'])document.addEventListener(evt,reset)
+async function refresh(){
+ $('list').replaceChildren();$('msg').textContent=''
+ try{
+ const jobs=await api('/rest/v1/rpc/sc_tasks',{},'POST')
+ if(!jobs.length)row('list','No callbacks assigned.')
+ for(const j of jobs){
+ row('list',j.label+' · '+stamp(j.requested),'Call through Sunrise Circle',async()=>{
+ if(!confirm('Call your registered phone now?'))return
+ try{
+ const {code}=await api('/functions/v1/sc-callback',{job:j.task},'POST')
+ info.textContent='Answer Sunrise Circle and enter '+code+'. Do not share this code.'
+ setTimeout(()=>info.textContent='',90000)
+ }catch{info.textContent='Call unavailable. Contact your coordinator. Please do not dial directly.'}})
+ let a=$('list').lastChild,info=document.createElement('p');info.setAttribute('role','status');a.append(info)
+ for(const [result,label] of Object.entries({reached:'Spoke with resident',no_answer:'No answer',concern:'Flag concern'})){
+ let b=document.createElement('button');b.textContent=label;a.append(b)
+ b.onclick=async()=>{if(!confirm(label+' — submit outcome?'))return
+ try{await api('/rest/v1/rpc/sc_finish',{job:j.task,result},'POST');await refresh()}catch{failed()}}
+ }
+ }
+ }catch{failed()}
+}
+</script></html>
