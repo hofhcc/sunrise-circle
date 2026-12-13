@@ -38,7 +38,7 @@ const input=prompt('Optional verified volunteer cell (+1…). Leave blank for in
 if(!confirm('Assign this callback to '+mail+' using '+(cell||'internet only')+'?'))return
 try{await api('/rest/v1/rpc/sc_assign',{job:c.id,mail,cell},'POST');alert('Assigned')}catch{failed()}})
 row('todo',names.get(c.resident_id)+' · '+c.follow_up_type.replaceAll('_',' ')+' · '+(r?.phone_number||'')+' · '+stamp(c.created_at),'Complete',async()=>{try{if(confirm('Mark this follow-up complete?')){if(!(await api('/rest/v1/check_ins?id=eq.'+c.id,{follow_up_status:'completed'},'PATCH')).length)throw Error();refresh()}}catch{failed()}})}
-for(let c of events){let line=stamp(c.responded_at)+' · '+names.get(c.resident_id)+' · '+c.call_direction+' · '+c.response_choice+' '+['Immediate assistance','OK','Callback','Program information','Transportation'][c.response_choice];row('historyList',line);if(day(c.responded_at)===day(Date.now()))row('todayList',line)}
+for(let c of events){let line=stamp(c.responded_at)+' · '+names.get(c.resident_id)+' · '+c.call_direction+' · '+c.response_choice+' '+({0:'Urgent non-emergency assistance',1:'OK',2:'Friendly callback',3:'Transportation'}[c.response_choice]||'Previous menu');row('historyList',line);if(day(c.responded_at)===day(Date.now()))row('todayList',line)}
 for(let s of ss.filter(s=>s.outcome))row('historyList',stamp(s.scheduled_for)+' · '+names.get(s.resident_id)+' · Attempt '+s.attempt_no+' · '+s.outcome)
 for(let id of ['todo','todayList'])if(!$(id).childElementCount)row(id,'None recorded')
 reportNow();$('msg').textContent='Updated '+stamp(Date.now())+' • Toronto time • Test records only'
